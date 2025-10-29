@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>가상 실험실 - 섞기 실험</title>
+  <style>
+    :root{font-family:system-ui,-apple-system,Segoe UI,Roboto,'Noto Sans KR',"Helvetica Neue",Arial;}
+    body{margin:0;background:#f7f7f8;color:#111;display:flex;flex-direction:column;min-height:100vh}
+    .container{padding:14px;flex:1;display:flex;flex-direction:column;gap:12px}
+    .top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+    .slot{flex:1;min-height:86px;border-radius:10px;background:#ffffff;border:2px dashed #d7d7db;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:18px;user-select:none}
+    .plus{width:36px;height:36px;border-radius:50%;background:#fff;border:2px solid #d7d7db;display:flex;align-items:center;justify-content:center;font-size:20px}
+    .chem-grid{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+    .chem-btn{flex:1 1 30%;min-width:80px;padding:12px;border-radius:8px;background:#ffffff;border:1px solid #d0d0d5;text-align:center;font-weight:600}
+    .chem-btn:active{transform:translateY(1px)}
+    .mix-btn{position:sticky;bottom:12px;margin:0 14px;padding:14px;border-radius:10px;background:#0b84ff;color:#fff;border:none;font-weight:700;font-size:18px}
+    .mix-btn:disabled{opacity:0.5;background:#9fc5ff}
+    .footer{padding-bottom:10px}
+    /* modal */
+    .modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,0.45);display:none;align-items:center;justify-content:center}
+    .modal{background:#fff;border-radius:10px;padding:16px;max-width:420px;width:92%;box-shadow:0 8px 30px rgba(0,0,0,0.2);position:relative}
+    .modal h3{margin:0 0 8px 0}
+    .close-btn{position:absolute;right:8px;top:8px;border:none;background:transparent;font-size:20px}
+    .slot.active{border-style:solid;border-color:#0b84ff}
+    @media(min-width:560px){.chem-btn{flex:1 1 22%}}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <div class="top">
+        <div id="slot1" class="slot" data-index="0" aria-label="슬롯 1" tabindex="0"></div>
+        <div class="plus">+</div>
+        <div id="slot2" class="slot" data-index="1" aria-label="슬롯 2" tabindex="0"></div>
+      </div>
+      <p style="margin:0;font-size:13px;color:#666">원하는 화학물질 버튼을 눌러 위의 사각형에 넣으세요. 사각형을 눌러 내용을 지우고 교체할 수 있습니다.</p>
+    </div>
+
+    <div class="chem-grid" id="chemGrid">
+      <!-- buttons added by JS -->
+    </div>
+
+  </div>
+
+  <div class="footer">
+    <button id="mixBtn" class="mix-btn">섞기</button>
+  </div>
+
+  <!-- modal -->
+  <div id="backdrop" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal">
+      <button class="close-btn" id="closeModal">✕</button>
+      <h3 id="modalTitle"></h3>
+      <div id="modalBody"></div>
+    </div>
+  </div>
+
+  <script>
+    (function(){
+      const chems = ["H2O","Cl2","HCl","Na","O2","H2"];
+      const reactions = {
+        'H2O+Cl2': 'HCl과 HClO가 생겨 소독 작용이 있는 산성 용액이 됩니다.',
+        'H2O+HCl': 'HCl이 물에 녹아 강산성 용액(염산)이 됩니다.',
+        'Na+O2': '나트륨이 불타면서 흰색 산화나트륨을 만듭니다.',
+        'Cl2+O2': '보통은 서로 반응하지 않습니다.',
+        'Cl2+HCl': '일반적으로 반응하지 않습니다.',
+        'O2+HCl': '보통은 반응하지 않지만 촉매가 있으면 Cl2와 H2O가 생깁니다.',
+        'H2+Cl2': '빛이 있으면 폭발적으로 반응하여 HCl을 생성합니다다.',
+        'Na+H2O': '나트륨이 물과 격렬히 반응하여 수소와 수산화나트륨이 생깁니다.',
+        'H2+O2': '점화하면 폭발적으로 반응하여 물이 생성됩니다.',
+        'Na+Cl2': '염화나트륨(NaCl)이 생성됩니다.',
+        'HCl+Na': '수소 기체와 염화나트륨이 생성됩니다.',
+        'H2O+O2': '특별한 반응은 없습니다.'
+      };
+
+      const chemGrid = document.getElementById('chemGrid');
+      chems.forEach(c => {
+        const btn = document.createElement('button');
+        btn.className = 'chem-btn';
+        btn.textContent = c;
+        btn.setAttribute('data-chem', c);
+        btn.addEventListener('click', onChemClick);
+        chemGrid.appendChild(btn);
+      });
+
+      const slots = [document.getElementById('slot1'), document.getElementById('slot2')];
+      let activeSlot = null; // index 0 or 1 when user cleared a slot and wants to place
+
+      slots.forEach((s, idx) => {
+        s.addEventListener('click', ()=>{
+          // If slot has content, clicking clears it and marks active
+          if(s.textContent.trim()){
+            s.textContent = '';
+            s.classList.remove('active');
+            activeSlot = idx;
+            // visually mark
+            s.classList.add('active');
+          } else {
+            // empty slot: focus to allow immediate fill
+            activeSlot = idx;
+            // highlight briefly
+            slots.forEach(sl=>sl.classList.remove('active'));
+            s.classList.add('active');
+          }
+        });
+      });
+
+      function onChemClick(e){
+        const chem = e.currentTarget.getAttribute('data-chem');
+        // if user has an active (cleared) slot, fill it
+        if(activeSlot !== null){
+          slots[activeSlot].textContent = chem;
+          slots[activeSlot].classList.remove('active');
+          activeSlot = null;
+          return;
+        }
+        // otherwise place in first empty slot
+        const emptyIdx = slots.findIndex(s => !s.textContent.trim());
+        if(emptyIdx !== -1){
+          slots[emptyIdx].textContent = chem;
+          return;
+        }
+        // both filled and no active slot -> do nothing (user must tap a slot to change)
+        // small feedback: flash border
+        slots.forEach(s=>{ s.style.transition='box-shadow .18s'; s.style.boxShadow='0 0 0 3px rgba(11,132,255,0.12)'; setTimeout(()=>s.style.boxShadow='none',220)});
+      }
+
+      const mixBtn = document.getElementById('mixBtn');
+      const backdrop = document.getElementById('backdrop');
+      const modalTitle = document.getElementById('modalTitle');
+      const modalBody = document.getElementById('modalBody');
+      const closeModal = document.getElementById('closeModal');
+
+      mixBtn.addEventListener('click', ()=>{
+        const a = slots[0].textContent.trim();
+        const b = slots[1].textContent.trim();
+        if(!a || !b){
+          openModal('선택 필요', '<p>화학물질을 선택해주세요.</p>');
+          return;
+        }
+        const key1 = a + '+' + b;
+        const key2 = b + '+' + a;
+        const result = reactions[key1] || reactions[key2] || '해당 조합에 대한 정보가 없습니다.';
+        openModal('반응 결과', `<p><strong>${a} + ${b}</strong></p><p style="margin-top:8px">${result}</p>`);
+      });
+
+      function openModal(title, html){
+        modalTitle.textContent = title;
+        modalBody.innerHTML = html;
+        backdrop.style.display = 'flex';
+      }
+      function close(){ backdrop.style.display = 'none'; }
+      closeModal.addEventListener('click', close);
+      backdrop.addEventListener('click', (e)=>{ if(e.target===backdrop) close(); });
+
+      // accessibility: Enter on slot clears and sets active
+      slots.forEach((s,idx)=>{
+        s.addEventListener('keydown', (ev)=>{
+          if(ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); s.click(); }
+        });
+      });
+
+      // small: disable mix button until both set
+      const obs = new MutationObserver(()=>{
+        const a = slots[0].textContent.trim();
+        const b = slots[1].textContent.trim();
+        mixBtn.disabled = !(a && b);
+      });
+      slots.forEach(s=>obs.observe(s,{childList:true,characterData:true,subtree:true}));
+
+      // initial state
+      mixBtn.disabled = true;
+
+    })();
+  </script>
+</body>
+</html>
